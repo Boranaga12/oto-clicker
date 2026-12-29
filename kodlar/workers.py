@@ -13,7 +13,10 @@ from pynput import keyboard
 from pynput.mouse import Button
 
 from .models import KeyConfig, LEFT_MOUSE_NAMES, clamp_click_interval
-from .platform_win import MONITOR_COLOR_TOLERANCE, PixelSampler, is_color_close, screen_bounds, foreground_description
+from .platform_win import (
+    MONITOR_COLOR_TOLERANCE, PixelSampler, is_color_close, screen_bounds,
+    foreground_description, foreground_window, foreground_is_ours,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +47,9 @@ class StepResult(Enum):
 class EngineContext(Protocol):
     enabled_event: threading.Event
     input_lock: threading.RLock
+    held_inputs: set[str]
+    input_session: int
+    hold_target: int | None
     key_configs: list[KeyConfig]
     mute_all_keys_until: float
     mouse: Any
@@ -63,6 +69,8 @@ class EngineContext(Protocol):
     def mark_injected_mouse(self, button: Button) -> None: ...
 
     def is_config_enabled(self, config: KeyConfig) -> bool: ...
+
+    def is_toggle_macro(self, config: KeyConfig) -> bool: ...
 
     def set_config_enabled(
         self,
@@ -123,6 +131,31 @@ class KeyClickerWorker(StoppableWorker):
             self.clicker.observe_input_target()
             return self._press_key(before_press)
 
+    def _hold(self, token, duration, session, condition):
+        # The gate still counts this transaction until button-up. Only the
+        # physical input in use is reserved while unrelated keys can run.
+        engine = self.clicker
+        gate = getattr(engine, 'writing_gate', None)
+        deadline = time.monotonic() + duration
+        engine.held_inputs.add(token)
+        engine.input_lock.release()
+        try:
+            while self._can_run() and session == engine.input_session:
+                if gate is not None:
+                    gate.check_focus()
+                    if gate.owner != threading.get_ident() and (gate.writer_pending() or gate.position_blocked):
+                        break
+                if foreground_window() != engine.hold_target:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or self.wait(min(.02, remaining)):
+                    break
+                if condition is not None and not condition():
+                    break
+        finally:
+            engine.input_lock.acquire()
+            engine.held_inputs.discard(token)
+
     def _press_key(self, before_press: Callable[[], bool] | None = None) -> bool:
         self.last_press_error = None
         key_name = self.config.key.strip().lower()
@@ -132,12 +165,40 @@ class KeyClickerWorker(StoppableWorker):
 
         try:
             mouse_button = self._mouse_button(key_name)
+            token = 'mouse' if mouse_button is not None else 'key:' + key_name
             with self.clicker.input_lock:
+                if token in self.clicker.held_inputs:
+                    return False
                 if not self._can_run() or (before_press is not None and not before_press()):
                     return False
                 gate = getattr(self.clicker, "writing_gate", None)
                 if gate is not None:
                     gate.check_focus()
+                continuous = self.config.hold_continuous and not grouped
+                duration = float('inf') if continuous else self.config.hold_seconds
+                if duration and (self.clicker.is_toggle_macro(self.config) is True
+                                 or getattr(self, 'watchdog_owner', None) == threading.get_ident()):
+                    duration = 0
+                if duration:
+                    session = self.clicker.input_session
+                    target = foreground_window()
+                    if target is None or foreground_is_ours():
+                        return False
+                    if self.clicker.hold_target is None:
+                        self.clicker.hold_target = target
+                    if self.clicker.hold_target != target:
+                        return False
+
+                def wait_for_release():
+                    self.clicker.macro_input_sent(self.config)
+                    if duration:
+                        monitor = before_press if continuous and self.config.screen_mode else None
+                        self._hold(token, duration, session, monitor)
+                    elif mouse_button is not None:
+                        self.wait(random.uniform(.10, .14) if grouped else random.uniform(.06, .08))
+                    else:
+                        self.wait(random.uniform(.02, .05))
+
                 if mouse_button is not None:
                     if self.config.has_click_target:
                         original = self.clicker.mouse.position
@@ -154,11 +215,12 @@ class KeyClickerWorker(StoppableWorker):
                                 return False
                             if gate is not None:
                                 gate.check_focus()
+                            if duration and foreground_window() != self.clicker.hold_target:
+                                return False
                             self.clicker.mark_injected_mouse(mouse_button)
                             self.clicker.mouse.press(mouse_button)
                             try:
-                                self.clicker.macro_input_sent(self.config)
-                                self.wait(random.uniform(0.10, 0.14) if grouped else random.uniform(0.06, 0.08))
+                                wait_for_release()
                             finally:
                                 self.clicker.mouse.release(mouse_button)
                             # Frame-polled UI buttons must see button-up at the target
@@ -170,8 +232,7 @@ class KeyClickerWorker(StoppableWorker):
                         self.clicker.mark_injected_mouse(mouse_button)
                         self.clicker.mouse.press(mouse_button)
                         try:
-                            self.clicker.macro_input_sent(self.config)
-                            self.wait(random.uniform(0.10, 0.14) if grouped else random.uniform(0.06, 0.08))
+                            wait_for_release()
                         finally:
                             self.clicker.mouse.release(mouse_button)
                         if grouped:
@@ -188,8 +249,7 @@ class KeyClickerWorker(StoppableWorker):
                 self.clicker.mark_injected_key(key_name)
                 self.keyboard_controller.press(key)
                 try:
-                    self.clicker.macro_input_sent(self.config)
-                    self.wait(random.uniform(0.02, 0.05))
+                    wait_for_release()
                 finally:
                     self.keyboard_controller.release(key)
                 if grouped:
@@ -423,6 +483,10 @@ class KeyClickerWorker(StoppableWorker):
                     mode_reported = True
                 if self.press_key():
                     self.execute_chain_actions()
+                if self.config.hold_continuous and not self.clicker.is_toggle_macro(self.config):
+                    # A continuous input resumes as soon as priority and focus return.
+                    self.wait(.05)
+                    continue
                 delay = clamp_click_interval(self.config.key, self.config.interval_seconds) + random.uniform(
                     0.0, self.config.random_seconds
                 )

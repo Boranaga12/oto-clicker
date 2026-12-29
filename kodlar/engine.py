@@ -74,6 +74,9 @@ class RandomizedAutoClicker:
         self.state_lock = threading.RLock()
         self.worker_lock = threading.RLock()
         self.input_lock = threading.RLock()
+        self.held_inputs = set()
+        self.input_session = 0
+        self.hold_target = None
         self.writing_gate = WritingGate()
         self.position_controller = PositionController(self)
         self.tab_watchdog = TabWatchdog(self)
@@ -213,6 +216,8 @@ class RandomizedAutoClicker:
                 self.capturing_callback = None
             if active:
                 if not previous:
+                    self.input_session += 1
+                    self.hold_target = None
                     self._writing_target = None
                     grouped_ids = grouped_macro_ids(self.sequence_groups)
                     self._runtime_enabled = {

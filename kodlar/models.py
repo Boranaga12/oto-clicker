@@ -55,10 +55,13 @@ class KeyConfig:
     action_chain: bool = False
     actions: list[dict[str, Any]] = field(default_factory=list)
     tab_refresh_seconds: float = 4.0
+    hold_seconds: float = 0.0
+    hold_continuous: bool = False
 
     def __post_init__(self) -> None:
         self.interval_seconds = clamp_click_interval(self.key, self.interval_seconds)
         self.tab_refresh_seconds = _as_float(self.tab_refresh_seconds, 4.0, .1)
+        self.hold_seconds = round(_as_float(self.hold_seconds, 0.0), 3)
 
     @property
     def has_click_target(self) -> bool:
@@ -120,6 +123,8 @@ def key_config_from_dict(item: Mapping[str, Any]) -> KeyConfig:
         action_chain=bool(item.get("action_chain", False)),
         actions=clean_actions,
         tab_refresh_seconds=_as_float(item.get('tab_refresh_seconds'), 4.0, .1),
+        hold_seconds=item.get('hold_seconds', 0.0),
+        hold_continuous=item.get('hold_continuous') is True,
     )
 
 

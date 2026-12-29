@@ -1,13 +1,18 @@
 """Curated notes bundled with the matching application release."""
 
 CURRENT_NOTES = (
+    'Klavye ve fare kartlarına Basılı tut süresi eklendi. 0 kısa basışı korur, örneğin 1,5 tuşu bir buçuk saniye tutar.',
+    'Tekil kartlarda Sürekli seçeneği eklendi. İzleme koşulu sona erdiğinde sürekli basış bırakılır.',
+    'Grup adımlarında bekleme tuş bırakıldıktan sonra başlar. Durdurma, odak kaybı, yazı ve yürüyüş normal basılı tutmayı keser.',
+)
+
+HISTORY = (
+    ("2.8.1", (
     'Engel kaçınmasının aşırı genişlemesi düzeltildi; kısa çapraz geri açılma ve yakın yan geçiş uygulanır.',
     'İki taraf aynı yakın mesafede denenir; tekrar takılmada genişleme küçük adımlarla ve üst sınırla yapılır.',
     'Tekrarlanan kaçınma hedefleri ilk engelin çevresinde tutulur; her denemede uzaklaşarak büyüyen rota kaldırıldı.',
     'Küçük düzeltmelerde son sürüm hanesi artırılır; ortadaki hane büyük güncellemeler için ayrılır.',
-)
-
-HISTORY = (
+    )),
     ("2.8.0", (
     'Engelden kaçınma geriye açılıp geniş bir yan yay üzerinden merkeze dönen ara hedeflerle yenilendi; erken merkeze yönelme kaldırıldı.',
     'Yeni bir takılma doğrulanırsa karşı taraftan daha geniş kaçınma denenir; W ve yazı öncelikleri korunur.',

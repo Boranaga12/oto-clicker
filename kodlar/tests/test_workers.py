@@ -45,10 +45,74 @@ class WorkerTests(unittest.TestCase):
         engine.enabled_event = threading.Event()
         engine.enabled_event.set()
         engine.input_lock = threading.RLock()
+        engine.held_inputs = set()
+        engine.input_session = 1
+        engine.hold_target = None
+        engine.is_toggle_macro.return_value = False
         engine.mute_all_keys_until = 0
         engine.is_config_enabled.side_effect = lambda config: config.enabled
         worker = KeyClickerWorker(config, Mock(), engine)
         return worker, engine
+
+    @patch('kodlar.workers.foreground_is_ours', return_value=False)
+    @patch('kodlar.workers.foreground_window', return_value=123)
+    def test_continuous_key_releases_on_writer_and_reserves_only_its_key(self, window, ours):
+        from kodlar.writing import WritingGate
+        worker, engine = self.worker(hold_continuous=True)
+        worker.config.key = 'x'
+        engine.writing_gate = WritingGate()
+        def request_writer(_seconds):
+            self.assertFalse(engine.writing_gate.waiters)
+            self.assertEqual(engine.held_inputs, {'key:x'})
+            self.assertFalse(worker.press_key())
+            other = KeyClickerWorker(KeyConfig('y', 1, 0), Mock(), engine)
+            other.wait = Mock(return_value=False)
+            self.assertTrue(other.press_key())
+            engine.writing_gate.waiters.append(object())
+            return False
+        worker.wait = request_writer
+        self.assertTrue(worker.press_key())
+        worker.keyboard_controller.press.assert_called_once_with('x')
+        worker.keyboard_controller.release.assert_called_once_with('x')
+        self.assertFalse(engine.held_inputs)
+        self.assertEqual(engine.writing_gate.active, 0)
+
+    @patch('kodlar.workers.foreground_is_ours', return_value=False)
+    @patch('kodlar.workers.foreground_window', return_value=123)
+    def test_group_hold_uses_duration_then_releases_before_next_step(self, window, ours):
+        worker, engine = self.worker(hold_seconds=.5, hold_continuous=True)
+        worker.grouped = True
+        now = [0.]
+        def advance(seconds):
+            now[0] += seconds
+            return now[0] > 1
+        worker.wait = advance
+        released = []
+        engine.mouse.release.side_effect = lambda button: released.append((button, now[0]))
+        with patch('kodlar.workers.time.monotonic', side_effect=lambda: now[0]):
+            self.assertEqual(worker.press_once(threading.Event()), StepResult.SENT)
+        self.assertEqual(released, [(Button.left, .5)])
+
+    @patch('kodlar.workers.foreground_is_ours', return_value=False)
+    @patch('kodlar.workers.foreground_window', return_value=123)
+    def test_hold_ends_on_stop_focus_change_or_monitor_recovery(self, window, ours):
+        for reason in ('stop', 'focus', 'monitor', 'restart'):
+            window.return_value = 123
+            worker, engine = self.worker(hold_continuous=True, screen_mode=True)
+            def interrupt(seconds):
+                self.assertEqual(worker.wait.call_count, 1)
+                if reason == 'stop':
+                    engine.enabled_event.clear()
+                elif reason == 'focus':
+                    window.return_value = 456
+                elif reason == 'restart':
+                    engine.input_session += 1
+                return False
+            worker.wait = Mock(side_effect=interrupt)
+            self.assertTrue(worker.press_key(before_press=lambda: not worker.wait.called or reason != 'monitor'))
+            worker.wait.assert_called_once()
+            engine.mouse.release.assert_called_once_with(Button.left)
+            self.assertFalse(engine.held_inputs)
 
     def test_target_move_settles_before_press_and_restores_on_release_error(self):
         worker, engine = self.worker(click_x=100, click_y=200)

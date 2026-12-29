@@ -19,6 +19,24 @@ class CardReconciliationTests(unittest.TestCase):
     def card(self, config):
         return self.app.config_widgets[id(config)]['card']
 
+    def test_hold_entry_supports_comma_and_continuous_is_standalone_only(self):
+        from kodlar.models import key_config_from_dict, key_config_to_dict
+        widgets = self.app.config_widgets[id(self.config)]
+        entry = widgets['hold_entry']
+        entry.delete(0, 'end')
+        entry.insert(0, '1,25')
+        self.app.save_hold(self.config, entry, True)
+        restored = key_config_from_dict(key_config_to_dict(self.config))
+        self.assertEqual(restored.hold_seconds, 1.25)
+        self.assertTrue(restored.hold_continuous)
+        self.assertFalse(widgets['seconds_frame'].winfo_manager())
+        self.assertTrue(self.app.config_widgets[id(self.grouped)]['seconds_frame'].winfo_manager())
+        self.app.save_hold(self.config, entry, False)
+        self.assertEqual(entry.get(), '1.25')
+        self.assertTrue(widgets['seconds_frame'].winfo_manager())
+        self.assertFalse(key_config_from_dict({}).hold_continuous)
+        self.assertEqual(key_config_from_dict({'hold_seconds': 'nan'}).hold_seconds, 0)
+
     def test_initial_view_is_mapped_and_unchanged_refresh_creates_no_windows(self):
         self.assertTrue(self.app._current_view['frame'].winfo_ismapped())
         self.assertGreater(self.card(self.config).winfo_width(), 250)

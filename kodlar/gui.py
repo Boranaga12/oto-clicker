@@ -958,6 +958,8 @@ class ClickerApp:
         focused = self.root.focus_get()
         for config in self.key_configs:
             widgets = self.config_widgets.get(id(config), {})
+            if focused is not None and focused is widgets.get("hold_entry"):
+                self.save_hold(config, focused)
             for field, name in (("interval", "int_entry"), ("random", "rand_entry")):
                 if focused is widgets.get(name):
                     self.auto_save_timing(config, focused, field)
@@ -1912,6 +1914,25 @@ class ClickerApp:
             writing_check, _writing_var = check("Yazı açıyor", False,
                 lambda _v: self.toggle_writing(group, config.id_token))
 
+        hold_frame = tk.Frame(card, bg=self.card_color)
+        tk.Label(hold_frame, text='Basılı tut', bg=self.card_color, fg=self.text_primary,
+                 font=('Segoe UI', 8)).pack(side='left')
+        seconds_frame = tk.Frame(hold_frame, bg=self.card_color)
+        hold_entry = self.create_modern_entry(seconds_frame, width=7)
+        hold_entry.frame.pack(side='left', padx=(5, 4))
+        hold_entry._saved_value = lambda: f'{config.hold_seconds:.3f}'.rstrip('0').rstrip('.')
+        hold_entry.insert(0, hold_entry._saved_value())
+        hold_entry.bind('<FocusOut>', lambda _e: self.save_hold(config, hold_entry))
+        hold_entry.bind('<Return>', lambda _e: self.save_hold(config, hold_entry))
+        tk.Label(seconds_frame, text='sn   ·   0 = kısa basış', bg=self.card_color,
+                 fg=self.text_secondary, font=('Segoe UI', 8)).pack(side='left')
+        continuous = tk.BooleanVar(value=config.hold_continuous)
+        if group is None:
+            tk.Checkbutton(hold_frame, text='Sürekli', variable=continuous, bg=self.card_color,
+                fg=self.text_primary, selectcolor=self.input_bg, activebackground=self.card_color,
+                activeforeground=self.text_primary, font=('Segoe UI', 8), bd=0, highlightthickness=0,
+                command=lambda: self.save_hold(config, hold_entry, continuous.get())).pack(side='right', padx=8)
+
         screen_frame = tk.Frame(card, bg=self.card_color)
         pixel_btn = tk.Button(screen_frame, text="İzleme Seç", font=("Segoe UI", 8),
             bg=self.input_bg, fg=self.text_primary, bd=0, highlightthickness=0, activebackground=self.border_color,
@@ -1956,6 +1977,7 @@ class ClickerApp:
             screen_frame=screen_frame, coord_lbl=coord_lbl, color_preview=color_preview,
             pixel_btn=pixel_btn, click_frame=click_frame, loc_lbl=loc_lbl, loc_btn=loc_btn,
             tab_frame=tab_frame, tab_entry=tab_entry,
+            hold_frame=hold_frame, hold_entry=hold_entry, seconds_frame=seconds_frame, continuous=continuous,
             writing_check=writing_check, handle=handle, arrows=arrows, rail=rail,
             delete_btn=delete, stripe=stripe, model=config, group=group, signature=None)
         self.config_widgets[id(config)] = widgets
@@ -1971,7 +1993,7 @@ class ClickerApp:
             config.screen_mode, config.pixel_x, config.pixel_y, config.target_color,
             config.click_x, config.click_y, role, label, blocked, group.enabled if group else True,
             self.clicker.position_manages_config(config), self.clicker.app_config.panic_key,
-            config.tab_refresh_seconds)
+            config.tab_refresh_seconds, config.hold_seconds, config.hold_continuous)
         previous = widgets["signature"]
         if signature == previous:
             return
@@ -1984,6 +2006,24 @@ class ClickerApp:
                 entry.insert(0, f"{signature[index]:.3f}")
         widgets["chk_var"].set(int(config.enabled))
         widgets["screen_var"].set(int(config.screen_mode))
+        widgets['continuous'].set(config.hold_continuous)
+        hold_entry = widgets['hold_entry']
+        if previous and previous[-2] != config.hold_seconds:
+            hold_entry.delete(0, tk.END)
+            hold_entry.insert(0, hold_entry._saved_value())
+        if self.clicker.is_toggle_macro(config):
+            widgets['hold_frame'].pack_forget()
+        else:
+            widgets['hold_frame'].pack(fill='x', padx=(9, 0), pady=(0, 4))
+        if group is None and config.hold_continuous:
+            widgets['seconds_frame'].pack_forget()
+        else:
+            widgets['seconds_frame'].pack(side='left')
+        if group is None:
+            if config.hold_continuous and not config.screen_mode and not self.clicker.is_toggle_macro(config):
+                widgets['timing_frame'].pack_forget()
+            else:
+                widgets['timing_frame'].pack(side='left')
         tab_entry = widgets['tab_entry']
         if self.root.focus_get() is not tab_entry:
             tab_entry.delete(0, tk.END)
@@ -2222,6 +2262,25 @@ class ClickerApp:
                 swatch.pack_forget()
                 
         self.draw_markers()
+
+    @editable_only
+    def save_hold(self, config, entry, continuous=None):
+        try:
+            seconds = float(entry.get().replace(',', '.'))
+            if not math.isfinite(seconds) or seconds < 0:
+                raise ValueError
+        except (ValueError, OverflowError):
+            seconds = config.hold_seconds
+            self.clicker.log('Basılı tutma süresine 0 veya pozitif bir sayı girin.')
+        previous = config.hold_seconds, config.hold_continuous
+        config.hold_seconds = round(seconds, 3)
+        if continuous is not None:
+            config.hold_continuous = continuous
+        entry.delete(0, tk.END)
+        entry.insert(0, entry._saved_value())
+        if previous != (config.hold_seconds, config.hold_continuous):
+            self.save_current_configs_to_profiles(update_workers=False)
+            self.refresh_keys_list_ui()
 
     @editable_only
     def save_tab_refresh(self, config, entry):

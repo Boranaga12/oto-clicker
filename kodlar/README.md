@@ -3,6 +3,22 @@
 Windows için profilli, global kısayollu ve piksel izlemeli masaüstü makro
 uygulaması.
 
+## Basılı tutma
+
+Klavye veya fare kartında **Basılı tut** alanına saniye girin. Örneğin
+**1,5** bir buçuk saniye basılı tutar. **0** eski kısa basışı korur.
+Grupta adım tamamlandıktan sonra kartlar arasındaki bekleme başlar.
+
+Tekil kartta **Sürekli** seçilirse tuş tekrar tekrar gönderilmeden tutulur.
+İzleme açıksa koşul aralık boyunca sağlandığında basılır, koşul bittiğinde
+bırakılır. Açma/kapama tuşu ve Tab yenileme basışı kısa kalır.
+
+İlk basılı tutma sırasında hedef pencereyi öne getirin. Durdurma, pencere
+değişimi, yazı ve merkeze dönüş normal tutmayı keser. Sürekli tutma hedef
+pencereye dönüldüğünde ve koşullar sağlandığında yeniden başlar.
+Aynı tuşu isteyen başka bir adım tutma sırasında atlanır. Fare basılıyken
+diğer fare kartları imleci taşımamak için bekleyen tıklama biriktirmez.
+
 ## Çalıştırma
 
 Proje kökündeki `baslat.bat` dosyasına çift tıklayın. Python 3.10 veya daha yenisini bilgisayarınıza bir kez kurun. Başlatıcı mevcut Python
